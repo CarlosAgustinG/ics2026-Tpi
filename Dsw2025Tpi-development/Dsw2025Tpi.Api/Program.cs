@@ -80,7 +80,7 @@ public class Program
             options.UseSqlServer(builder.Configuration.GetConnectionString("Dsw2025TpiEntities"));
         });
 
-        // --- AQU� EST� EL CAMBIO ---
+        // --- AQU� EST� EL CAMBIO ---
         builder.Services.AddIdentity<IdentityUser, IdentityRole>(options =>
         {
             options.Password = new PasswordOptions
@@ -146,12 +146,31 @@ public class Program
         var app = builder.Build();
 
         //para crear los roles y cargar los administradores desde el archivo JSON
-        using (var scope = app.Services.CreateScope())
+       using (var scope = app.Services.CreateScope())
         {
             var services = scope.ServiceProvider;
 
             try
             {
+                var authContext = services.GetRequiredService<AuthenticateContext>();
+                var tpiContext = services.GetRequiredService<Dsw2025TpiContext>();
+
+                if (app.Environment.IsEnvironment("Testing"))
+                {
+                    // Pruebas de integración: las migraciones son de SQL Server,
+                    // así que en SQLite se crea el esquema directamente desde el modelo.
+                    authContext.Database.EnsureCreated();
+                    tpiContext.Database.EnsureCreated();
+                }
+                else
+                {
+                    // Aplicar migraciones automáticas en ambos contextos
+                    authContext.Database.Migrate();
+                    tpiContext.Database.Migrate();
+
+                    Console.WriteLine("Migraciones aplicadas con éxito en Azure SQL.");
+                }
+
                 var userManager = services.GetRequiredService<UserManager<IdentityUser>>();
                 var roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
 
@@ -169,7 +188,6 @@ public class Program
                     await roleManager.CreateAsync(new IdentityRole(userRole));
                     Console.WriteLine($"Rol '{userRole}' creado.");
                 }
-
 
                 string jsonFilePath = Path.Combine(AppContext.BaseDirectory, "admins.json");
                 if (File.Exists(jsonFilePath))
@@ -211,7 +229,6 @@ public class Program
                             }
                             else
                             {
-
                                 if (!await userManager.IsInRoleAsync(adminUser, adminRole))
                                 {
                                     await userManager.AddToRoleAsync(adminUser, adminRole);
@@ -225,21 +242,22 @@ public class Program
                 {
                     Console.WriteLine($" Archivo 'admins.json' no encontrado en: {jsonFilePath}");
                 }
+
                 var context = services.GetRequiredService<Dsw2025TpiContext>();
                 context.Seedwork<Customer>("customers.json");
             }
             catch (Exception ex)
             {
-                Console.WriteLine(" Error durante la carga de administradores:");
+                Console.WriteLine(" Error durante la inicialización de la base de datos:");
                 Console.WriteLine(ex.ToString());
             }
         }
         // Configure the HTTP request pipeline.
-        if (app.Environment.IsDevelopment())
-        {
-            app.UseSwagger();
-            app.UseSwaggerUI();
-        }
+    
+        
+        app.UseSwagger();
+        app.UseSwaggerUI();
+        
 
         app.UseHttpsRedirection();
         app.UseCors("AllowFrontend");
